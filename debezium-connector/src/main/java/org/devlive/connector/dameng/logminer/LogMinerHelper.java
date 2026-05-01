@@ -109,12 +109,28 @@ public class LogMinerHelper
     {
         try (Statement statement = connection.connection(false).createStatement();
                 ResultSet rs = statement.executeQuery(SqlUtils.currentScnQuery())) {
-            if (!rs.next()) {
-                throw new IllegalStateException("Couldn't get SCN");
+            if (rs.next() && rs.getString(1) != null) {
+                return Scn.valueOf(rs.getString(1));
             }
-
-            return Scn.valueOf(rs.getString(1));
         }
+
+        // Fallback #1: DM8 may briefly have no ACTIVE row in V$ARCH_FILE.
+        try (Statement statement = connection.connection(false).createStatement();
+                ResultSet rs = statement.executeQuery("SELECT MAX(CLSN) FROM V$ARCH_FILE")) {
+            if (rs.next() && rs.getString(1) != null) {
+                return Scn.valueOf(rs.getString(1));
+            }
+        }
+
+        // Fallback #2: some DM variants expose ARCH_LSN as the latest archive LSN.
+        try (Statement statement = connection.connection(false).createStatement();
+                ResultSet rs = statement.executeQuery("SELECT MAX(ARCH_LSN) FROM SYS.V$ARCH_FILE")) {
+            if (rs.next() && rs.getString(1) != null) {
+                return Scn.valueOf(rs.getString(1));
+            }
+        }
+
+        throw new IllegalStateException("Couldn't get SCN");
     }
 
     static void createFlushTable(DamengConnection connection)
@@ -522,9 +538,13 @@ public class LogMinerHelper
             }
         }
 
-        for (String file : logFilesNames) {
+        for (int i = 0; i < logFilesNames.size(); i++) {
+            String file = logFilesNames.get(i);
             LOGGER.trace("Adding log file {} to mining session", file);
-            String addLogFileStatement = SqlUtils.addLogFileStatement("DBMS_LOGMNR.ADDFILE", file);
+            // DM8 accepts numeric option values more reliably than symbolic constants:
+            // 1 = NEW, 3 = ADDFILE.
+            String option = (i == 0) ? "1" : "3";
+            String addLogFileStatement = SqlUtils.addLogFileStatement(option, file);
             executeCallableStatement(connection, addLogFileStatement);
         }
 
