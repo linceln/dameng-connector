@@ -541,9 +541,7 @@ public class LogMinerHelper
         for (int i = 0; i < logFilesNames.size(); i++) {
             String file = logFilesNames.get(i);
             LOGGER.trace("Adding log file {} to mining session", file);
-            // DM8 accepts numeric option values more reliably than symbolic constants:
-            // 1 = NEW, 3 = ADDFILE.
-            String option = (i == 0) ? "1" : "3";
+            String option = logFileOptionForIndex(i);
             String addLogFileStatement = SqlUtils.addLogFileStatement(option, file);
             executeCallableStatement(connection, addLogFileStatement);
         }
@@ -588,6 +586,13 @@ public class LogMinerHelper
             executeCallableStatement(connection, addLogFileStatement);
         }
         // LOGGER.debug("Last mined SCN: {}, Log file list to mine: {}\n", lastProcessedScn, logFilesNames);
+    }
+
+    static String logFileOptionForIndex(int index)
+    {
+        // DM8 accepts numeric option values more reliably than symbolic constants:
+        // 1 = NEW, 3 = ADDFILE.
+        return index == 0 ? "1" : "3";
     }
 
     /**
